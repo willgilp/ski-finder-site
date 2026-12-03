@@ -2,6 +2,7 @@ from drafter import *
 from dataclasses import dataclass
 from typing import Any
 
+
 set_site_information(
     author="CS1 Student",
     description="Ski Finder helps skiers find skis based on their skill level, "
@@ -38,12 +39,48 @@ class State:
     viewing_ski: str
 
 
+def get_budget_limit(budget: str) -> int:
+    """
+    This function determines the maximum price based on the
+    budget selected by the user in the questionnaire.
+    """
+    if budget == "Under $300":
+        return 299
+    elif budget == "$300-$500":
+        return 500
+    elif budget == "$500-$800":
+        return 800
+    else:
+        return 10000
+
+
+def get_match_explanation(ski: Ski, state: State) -> str:
+    """
+    This function explains why a certain ski was recommended
+    based on the user's skill level and preferred terrain.
+    """
+    if (ski.terrain == state.preferred_terrain
+            and ski.skill_level == state.skill_level):
+        return "This ski matches your preferred terrain and skill level."
+    elif ski.terrain == state.preferred_terrain:
+        return "This ski matches your preferred terrain."
+    elif ski.skill_level == state.skill_level:
+        return "This ski matches your skill level."
+    else:
+        return "This ski is an alternative worth considering."
+
+
 @route
 def index(state: State) -> Page:
     """
     Initial page that you are greeted with.
     Gives you 3 different options of buttons to click from.
+    One brings you to the questionnaire page to find skis for you,
+    another brings you to your favorites, and the last button brings
+    you to the information about the website.
     """
+    state.viewing_ski = ""
+
     page = Page(state, [
         Header("Welcome to Ski Finder!"),
         "Find skis that fit your experience, preferred terrain, and budget.",
@@ -103,40 +140,116 @@ def submit_preferences(state: State, skill_level: str,
     """
     This route receives all the answers from the questionnaire
     and processes the answers.
+
+    It separates the skis into groups based on the user's budget,
+    terrain, and skill level. Exact matches are shown first, but
+    other options are also displayed so the user always gets results.
     """
     state.skill_level = skill_level
     state.preferred_terrain = preferred_terrain
     state.height = height
     state.weight = weight
     state.budget = budget
+    state.viewing_ski = ""
 
     state.recommended_skis = []
 
-    budget_limit = 0
+    budget_limit = get_budget_limit(state.budget)
 
-    if state.budget == "Under $300":
-        budget_limit = 299
-    elif state.budget == "$300-$500":
-        budget_limit = 500
-    elif state.budget == "$500-$800":
-        budget_limit = 800
-    else:
-        budget_limit = 10000
+    # Create lists to organize the skis by how well they match.
+    affordable_exact = []
+    affordable_terrain = []
+    affordable_skill = []
+    affordable_other = []
 
+    over_budget_exact = []
+    over_budget_terrain = []
+    over_budget_skill = []
+    over_budget_other = []
+
+    # Go through every ski and place it in the appropriate list.
     for ski in state.ski_options:
+
+        exact_match = (
+            ski.terrain == state.preferred_terrain
+            and ski.skill_level == state.skill_level
+        )
+
+        terrain_match = ski.terrain == state.preferred_terrain
+        skill_match = ski.skill_level == state.skill_level
+
+        if ski.price <= budget_limit:
+
+            if exact_match:
+                affordable_exact.append(ski)
+            elif terrain_match:
+                affordable_terrain.append(ski)
+            elif skill_match:
+                affordable_skill.append(ski)
+            else:
+                affordable_other.append(ski)
+
+        else:
+
+            if exact_match:
+                over_budget_exact.append(ski)
+            elif terrain_match:
+                over_budget_terrain.append(ski)
+            elif skill_match:
+                over_budget_skill.append(ski)
+            else:
+                over_budget_other.append(ski)
+
+    # Put the different groups together in order of importance.
+    # Affordable options come before options over the budget.
+    ranked_skis = []
+
+    ranked_skis.extend(affordable_exact)
+    ranked_skis.extend(affordable_terrain)
+    ranked_skis.extend(affordable_skill)
+    ranked_skis.extend(affordable_other)
+
+    ranked_skis.extend(over_budget_exact)
+    ranked_skis.extend(over_budget_terrain)
+    ranked_skis.extend(over_budget_skill)
+    ranked_skis.extend(over_budget_other)
+
+    # Display up to three recommendations.
+    for ski in ranked_skis:
+        if len(state.recommended_skis) < 3:
+            state.recommended_skis.append(ski)
+
+    # Count how many recommendations are within the budget
+    # and how many are exact matches.
+    affordable_count = 0
+    exact_match_count = 0
+
+    for ski in state.recommended_skis:
+        if ski.price <= budget_limit:
+            affordable_count += 1
+
         if (ski.terrain == state.preferred_terrain
                 and ski.skill_level == state.skill_level
                 and ski.price <= budget_limit):
-            state.recommended_skis.append(ski)
+            exact_match_count += 1
 
-    # Give the user a message if there are no exact matches.
-    if len(state.recommended_skis) == 0:
+    # Give the user a message explaining the results.
+    if affordable_count == 0:
         state.message = (
-            "No skis matched your answers. "
-            "Try changing your terrain, skill level, or budget."
+            "None of the sample skis are within your selected budget. "
+            "We are showing the closest available options, but their "
+            "prices are over your budget."
+        )
+    elif exact_match_count == 0:
+        state.message = (
+            "No exact matches were found. We are showing the closest "
+            "available options based on your answers."
         )
     else:
-        state.message = "These skis match your answers."
+        state.message = (
+            "We found skis that match your preferences! "
+            "Other options are included for comparison."
+        )
 
     return results_page(state)
 
@@ -144,21 +257,45 @@ def submit_preferences(state: State, skill_level: str,
 @route
 def results_page(state: State) -> Page:
     """
-    Page that displays the ski recommendations.
+    Page that displays the results.
+    The recommended skis are displayed with their descriptions,
+    prices, and explanations of why they were selected.
     """
+    state.viewing_ski = ""
+
+    budget_limit = get_budget_limit(state.budget)
+
     content: list[Any] = [
         Header("Your Ski Recommendations"),
         state.message,
         "",
+        "Your preferences:",
         "Skill level: " + state.skill_level,
         "Preferred terrain: " + state.preferred_terrain,
         "Budget: " + state.budget,
         ""
     ]
 
+    if state.height != "":
+        content.append("Height: " + state.height + " inches")
+    else:
+        content.append("Height: Not provided")
+
+    if state.weight != "":
+        content.append("Weight: " + state.weight + " pounds")
+    else:
+        content.append("Weight: Not provided")
+
+    content.append("")
+    content.append(
+        "Your height and weight are useful when choosing ski length. "
+        "Check a manufacturer's sizing chart or ask a ski shop for help."
+    )
+    content.append("")
+
     # Display every ski in the recommendation list.
     if len(state.recommended_skis) == 0:
-        content.append("There are no recommendations to display.")
+        content.append("There are no ski options available yet.")
     else:
         for ski in state.recommended_skis:
             content.append(Header(ski.name))
@@ -166,6 +303,17 @@ def results_page(state: State) -> Page:
             content.append("Skill level: " + ski.skill_level)
             content.append("Sample price: $" + str(ski.price))
             content.append(ski.description)
+            content.append(get_match_explanation(ski, state))
+
+            if ski.price <= budget_limit:
+                content.append("This ski is within your selected budget.")
+            else:
+                content.append("This ski is over your selected budget.")
+
+            if ski.is_favorite:
+                favorite_label = "Remove from Favorites"
+            else:
+                favorite_label = "Add to Favorites"
 
             content.append(
                 Button(
@@ -177,11 +325,12 @@ def results_page(state: State) -> Page:
 
             content.append(
                 Button(
-                    "Add to Favorites",
+                    favorite_label,
                     "toggle_favorite",
                     {"ski_name": ski.name}
                 )
             )
+
             content.append("")
 
     content.append(Button("Change My Answers", "questionnaire_page"))
@@ -214,21 +363,30 @@ def ski_details_page(state: State, ski_name: str) -> Page:
             content.append("Skill level: " + ski.skill_level)
             content.append("Sample price: $" + str(ski.price))
             content.append("Description: " + ski.description)
+            content.append(get_match_explanation(ski, state))
 
             if ski.is_favorite:
                 content.append("This ski is in your favorites.")
+                favorite_label = "Remove from Favorites"
             else:
                 content.append("This ski is not in your favorites.")
+                favorite_label = "Add to Favorites"
+
+            content.append(
+                "For an appropriate ski length, compare your height "
+                "and weight with the manufacturer's sizing chart or "
+                "ask a ski shop for help."
+            )
 
             content.append(
                 Button(
-                    "Add or Remove Favorite",
+                    favorite_label,
                     "toggle_favorite",
                     {"ski_name": ski.name}
                 )
             )
 
-    if ski_found == False:
+    if not ski_found:
         content.append("Sorry, that ski could not be found.")
 
     content.append(Button("Back to Recommendations", "results_page"))
@@ -243,14 +401,32 @@ def ski_details_page(state: State, ski_name: str) -> Page:
 def toggle_favorite(state: State, ski_name: str) -> Page:
     """
     This route adds a ski to favorites or removes it.
+
+    If the ski is already a favorite, it will be removed.
+    If it is not a favorite, it will be added.
     """
+    ski_found = False
+    was_viewing_details = state.viewing_ski == ski_name
+
     for ski in state.ski_options:
         if ski.name == ski_name:
+            ski_found = True
 
             if ski.is_favorite == False:
                 ski.is_favorite = True
-                state.favorite_skis.append(ski)
+
+                # Add the ski only if it is not already in favorites.
+                favorite_found = False
+
+                for favorite in state.favorite_skis:
+                    if favorite.name == ski_name:
+                        favorite_found = True
+
+                if favorite_found == False:
+                    state.favorite_skis.append(ski)
+
                 state.message = ski.name + " was added to favorites."
+
             else:
                 ski.is_favorite = False
 
@@ -264,14 +440,25 @@ def toggle_favorite(state: State, ski_name: str) -> Page:
                 state.favorite_skis = remaining_favorites
                 state.message = ski.name + " was removed from favorites."
 
-    return results_page(state)
+    if not ski_found:
+        state.message = "Sorry, that ski could not be found."
+
+    # Return to the page where the user changed the favorite.
+    if was_viewing_details:
+        return ski_details_page(state, ski_name)
+    else:
+        return results_page(state)
 
 
 @route
 def favorites_page(state: State) -> Page:
     """
-    Page that displays the person's favorite skis.
+    Page that displays the person's favorites.
+    You will see all of the skis that you selected as favorites
+    on this page.
     """
+    state.viewing_ski = ""
+
     content: list[Any] = [
         Header("My Favorite Skis"),
         state.message,
@@ -287,6 +474,7 @@ def favorites_page(state: State) -> Page:
             content.append("Terrain: " + ski.terrain)
             content.append("Skill level: " + ski.skill_level)
             content.append("Sample price: $" + str(ski.price))
+            content.append(ski.description)
 
             content.append(
                 Button(
@@ -303,6 +491,7 @@ def favorites_page(state: State) -> Page:
                     {"ski_name": ski.name}
                 )
             )
+
             content.append("")
 
     content.append(Button("Back to Recommendations", "results_page"))
@@ -316,8 +505,9 @@ def favorites_page(state: State) -> Page:
 @route
 def about_page(state: State) -> Page:
     """
-    The about page explains the purpose of this website
-    and its limitations.
+    The about page that you can click on in the home page.
+    This page serves as a way to explain the purpose of this website,
+    and any limitations experienced too.
     """
     page = Page(state, [
         Header("About Ski Finder"),
@@ -330,9 +520,15 @@ def about_page(state: State) -> Page:
         "The prices are sample prices for this project. They are not "
         "live prices from ski stores.",
         "",
-        "Height and weight are collected as part of the questionnaire, "
-        "but this version does not calculate an exact ski length. "
-        "I may include this in my finalized version.",
+        "If there is no exact match, Ski Finder shows alternative options "
+        "instead of leaving the results page empty.",
+        "",
+        "Height and weight are collected as part of the questionnaire. "
+        "They can help when choosing ski length, but this version does "
+        "not calculate an exact ski length.",
+        "",
+        "Always check a manufacturer's sizing chart or ask a ski shop "
+        "before purchasing skis.",
         "",
         Button("Back to Home", "index")
     ])
@@ -344,12 +540,17 @@ def about_page(state: State) -> Page:
 def remove_favorite(state: State, ski_name: str) -> Page:
     """
     This function removes a ski that you favorited.
+    You may not like the ski that you picked anymore and want to
+    remove it, so this function helps with that.
     """
     remaining_favorites = []
+    ski_found = False
 
     for favorite in state.favorite_skis:
         if favorite.name != ski_name:
             remaining_favorites.append(favorite)
+        else:
+            ski_found = True
 
     state.favorite_skis = remaining_favorites
 
@@ -357,7 +558,10 @@ def remove_favorite(state: State, ski_name: str) -> Page:
         if ski.name == ski_name:
             ski.is_favorite = False
 
-    state.message = ski_name + " was removed from favorites."
+    if ski_found:
+        state.message = ski_name + " was removed from favorites."
+    else:
+        state.message = "That ski was not in your favorites."
 
     return favorites_page(state)
 
@@ -375,6 +579,7 @@ def reset_questionnaire(state: State) -> Page:
     state.budget = "$300-$500"
     state.recommended_skis = []
     state.message = "Your answers have been reset."
+    state.viewing_ski = ""
 
     return questionnaire_page(state)
 
@@ -440,6 +645,33 @@ starting_state = State(
             "A versatile ski that can help newer skiers explore "
             "more than just groomed trails.",
             False
+        ),
+        Ski(
+            "Salomon QST 98",
+            "Powder",
+            "Intermediate",
+            700,
+            "A versatile wider ski for intermediate skiers who "
+            "want to explore softer snow and off-trail conditions.",
+            False
+        ),
+        Ski(
+            "K2 Mindbender 85",
+            "Groomed runs",
+            "Intermediate",
+            550,
+            "An all-around frontside option for intermediate skiers "
+            "who enjoy skiing on groomed trails.",
+            False
+        ),
+        Ski(
+            "Atomic Bent 90",
+            "All-mountain",
+            "Intermediate",
+            600,
+            "A versatile ski for intermediate skiers who want to "
+            "explore different parts of the mountain.",
+            False
         )
     ],
     [],
@@ -481,18 +713,18 @@ def make_test_state() -> State:
 
 # TESTS
 
-# Test home page
+# Test home page.
 test_state = make_test_state()
 assert_equal(index(test_state).content[0], Header("Welcome to Ski Finder!"))
 
-# Test questionnaire page
+# Test questionnaire page.
 test_state = make_test_state()
 assert_equal(
     questionnaire_page(test_state).content[0],
     Header("Ski Finder Questionnaire")
 )
 
-# Test submitting beginner preferences
+# Test beginner recommendations.
 test_state = make_test_state()
 submit_preferences(
     test_state,
@@ -506,13 +738,26 @@ assert_equal(test_state.skill_level, "Beginner")
 assert_equal(test_state.preferred_terrain, "Groomed runs")
 assert_equal(test_state.height, "66")
 assert_equal(test_state.weight, "150")
-assert_equal(len(test_state.recommended_skis), 1)
+assert_equal(len(test_state.recommended_skis), 3)
 assert_equal(
     test_state.recommended_skis[0].name,
     "Rossignol Experience 76"
 )
 
-# Test submitting preferences with no matching skis
+# Test powder recommendations.
+test_state = make_test_state()
+submit_preferences(
+    test_state,
+    "Intermediate",
+    "Powder",
+    "66",
+    "150",
+    "$500-$800"
+)
+assert_equal(len(test_state.recommended_skis), 3)
+assert_equal(test_state.recommended_skis[0].name, "Salomon QST 98")
+
+# Test that a user still receives recommendations with no exact match.
 test_state = make_test_state()
 submit_preferences(
     test_state,
@@ -522,9 +767,31 @@ submit_preferences(
     "150",
     "$300-$500"
 )
-assert_equal(len(test_state.recommended_skis), 0)
+assert_equal(len(test_state.recommended_skis), 3)
+assert_equal(
+    test_state.message,
+    "No exact matches were found. We are showing the closest "
+    "available options based on your answers."
+)
 
-# Test results page
+# Test that the budget affects the recommendations.
+test_state = make_test_state()
+submit_preferences(
+    test_state,
+    "Beginner",
+    "Groomed runs",
+    "66",
+    "150",
+    "Under $300"
+)
+assert_equal(
+    test_state.message,
+    "None of the sample skis are within your selected budget. "
+    "We are showing the closest available options, but their "
+    "prices are over your budget."
+)
+
+# Test results page.
 test_state = make_test_state()
 test_state.recommended_skis.append(test_state.ski_options[0])
 assert_equal(
@@ -532,12 +799,12 @@ assert_equal(
     Header("Your Ski Recommendations")
 )
 
-# Test ski details page
+# Test ski details page.
 test_state = make_test_state()
 ski_details_page(test_state, "Rossignol Experience 76")
 assert_equal(test_state.viewing_ski, "Rossignol Experience 76")
 
-# Test adding a favorite
+# Test adding a favorite.
 test_state = make_test_state()
 toggle_favorite(test_state, "Rossignol Experience 76")
 assert_equal(test_state.ski_options[0].is_favorite, True)
@@ -547,14 +814,14 @@ assert_equal(
     "Rossignol Experience 76"
 )
 
-# Test removing a favorite by toggling it again
+# Test removing a favorite by toggling it again.
 test_state = make_test_state()
 toggle_favorite(test_state, "Rossignol Experience 76")
 toggle_favorite(test_state, "Rossignol Experience 76")
 assert_equal(test_state.ski_options[0].is_favorite, False)
 assert_equal(len(test_state.favorite_skis), 0)
 
-# Test favorites page
+# Test that the favorites page displays correctly.
 test_state = make_test_state()
 test_state.favorite_skis.append(test_state.ski_options[0])
 test_state.ski_options[0].is_favorite = True
@@ -563,7 +830,7 @@ assert_equal(
     Header("My Favorite Skis")
 )
 
-# Test removing a favorite
+# Test removing a favorite from the favorites page.
 test_state = make_test_state()
 test_state.favorite_skis.append(test_state.ski_options[0])
 test_state.ski_options[0].is_favorite = True
@@ -571,14 +838,14 @@ remove_favorite(test_state, "Rossignol Experience 76")
 assert_equal(len(test_state.favorite_skis), 0)
 assert_equal(test_state.ski_options[0].is_favorite, False)
 
-# Test about page
+# Test about page.
 test_state = make_test_state()
 assert_equal(
     about_page(test_state).content[0],
     Header("About Ski Finder")
 )
 
-# Test resetting questionnaire
+# Test resetting questionnaire.
 test_state = make_test_state()
 test_state.skill_level = "Advanced"
 test_state.preferred_terrain = "Powder"
@@ -595,8 +862,10 @@ assert_equal(test_state.height, "")
 assert_equal(test_state.weight, "")
 assert_equal(test_state.budget, "$300-$500")
 assert_equal(len(test_state.recommended_skis), 0)
+assert_equal(test_state.viewing_ski, "")
 
 
 # Start the website.
 start_server(starting_state)
+
 
