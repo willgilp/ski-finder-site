@@ -54,6 +54,38 @@ def get_budget_limit(budget: str) -> int:
         return 10000
 
 
+def get_ski_length_suggestion(height: str, skill_level: str) -> str:
+    """
+    This function estimates a starting ski length based on
+    the user's height and skill level.
+
+    Beginners generally start with shorter skis, while
+    advanced skiers may prefer longer skis.
+    This is a simplified estimate, not a professional ski fitting.
+    """
+    try:
+        height_inches = float(height)
+    except ValueError:
+        return "Enter your height in inches to receive a ski length estimate."
+
+    if height_inches < 54 or height_inches > 76:
+        return "Your height is outside this estimate's range. Ask a ski shop for help."
+
+    height_cm = height_inches * 2.54
+
+    if skill_level == "Beginner":
+        ski_length = round(height_cm - 13)
+    elif skill_level == "Intermediate":
+        ski_length = round(height_cm - 3)
+    else:
+        ski_length = round(height_cm + 7)
+
+    return (
+        "Your estimated starting ski length is about "
+        + str(ski_length) + " cm."
+    )
+
+
 def get_match_explanation(ski: Ski, state: State) -> str:
     """
     This function explains why a certain ski was recommended
@@ -286,10 +318,17 @@ def results_page(state: State) -> Page:
     else:
         content.append("Weight: Not provided")
 
+    # Display the estimated ski length using the user's height.
     content.append("")
+    content.append("Your Ski Length Estimate:")
     content.append(
-        "Your height and weight are useful when choosing ski length. "
-        "Check a manufacturer's sizing chart or ask a ski shop for help."
+        get_ski_length_suggestion(state.height, state.skill_level)
+    )
+    content.append("")
+
+    content.append(
+        "This is only a starting estimate. Your weight, terrain, "
+        "ski model, and skiing style can also affect the correct length."
     )
     content.append("")
 
@@ -364,6 +403,13 @@ def ski_details_page(state: State, ski_name: str) -> Page:
             content.append("Sample price: $" + str(ski.price))
             content.append("Description: " + ski.description)
             content.append(get_match_explanation(ski, state))
+
+            # Display the user's estimated ski length.
+            content.append("")
+            content.append("Your Ski Length Estimate:")
+            content.append(
+                get_ski_length_suggestion(state.height, state.skill_level)
+            )
 
             if ski.is_favorite:
                 content.append("This ski is in your favorites.")
@@ -523,9 +569,11 @@ def about_page(state: State) -> Page:
         "If there is no exact match, Ski Finder shows alternative options "
         "instead of leaving the results page empty.",
         "",
-        "Height and weight are collected as part of the questionnaire. "
-        "They can help when choosing ski length, but this version does "
-        "not calculate an exact ski length.",
+        "Height is used to estimate a starting ski length based on "
+        "your skill level. This estimate is not a professional fitting.",
+        "",
+        "Weight can also affect ski sizing, but this version does not "
+        "calculate an exact length using weight.",
         "",
         "Always check a manufacturer's sizing chart or ask a ski shop "
         "before purchasing skis.",
@@ -791,6 +839,24 @@ assert_equal(
     "prices are over your budget."
 )
 
+# Test the ski length estimate.
+assert_equal(
+    get_ski_length_suggestion("68", "Beginner"),
+    "Your estimated starting ski length is about 160 cm."
+)
+assert_equal(
+    get_ski_length_suggestion("68", "Intermediate"),
+    "Your estimated starting ski length is about 170 cm."
+)
+assert_equal(
+    get_ski_length_suggestion("68", "Advanced"),
+    "Your estimated starting ski length is about 180 cm."
+)
+assert_equal(
+    get_ski_length_suggestion("", "Beginner"),
+    "Enter your height in inches to receive a ski length estimate."
+)
+
 # Test results page.
 test_state = make_test_state()
 test_state.recommended_skis.append(test_state.ski_options[0])
@@ -867,5 +933,6 @@ assert_equal(test_state.viewing_ski, "")
 
 # Start the website.
 start_server(starting_state)
+
 
 
